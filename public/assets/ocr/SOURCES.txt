@@ -1,0 +1,8 @@
+The Tesseract.js JavaScript distribution and matching tesseract.js-core WebAssembly runtime are bundled for local execution. Licenses are included alongside each distribution.
+https://github.com/naptha/tesseract.js
+https://github.com/naptha/tesseract.js-core
+
+The English fast model (eng.traineddata) is distributed by the Tesseract OCR project under the Apache License 2.0.
+https://github.com/tesseract-ocr/tessdata_fast
+English model Git blob: bbef4675053b5b468cdb477053e28b1c698ba08e
+See eng-LICENSE.txt.

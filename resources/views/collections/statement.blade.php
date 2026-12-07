@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><style>body{font:10pt DejaVu Sans;color:#1c362e}table{width:100%;border-collapse:collapse}td,th{padding:5px;border-bottom:1px solid #ccc;text-align:left}thead{display:table-header-group}</style>
+<h1>Family fee statement</h1><p>{{ auth()->user()->email }} · Issued {{ now('Asia/Kolkata')->format('d M Y') }} · Fee due dates {{ request('from') ?: 'from first fee' }} through {{ request('to') ?: 'latest fee' }}</p>
+<p>Charges INR {{ number_format($charged/100,2) }} · Paid INR {{ number_format($paid/100,2) }} · Balance INR {{ number_format(($charged-$paid)/100,2) }}</p>
+<p>Of the balance, INR {{ number_format($review/100,2) }} is under school review.</p>
+<table><thead><tr><th>Child / fee</th><th>Due date</th><th>INR</th><th>Status / receipt</th></tr></thead><tbody>@foreach($rows as $i)<tr><td>{{ $i->full_name }} ({{ $i->student_id }})<br>{{ $i->fee_period }}</td><td>{{ $i->due_date }}</td><td>{{ $i->amount_due }}</td><td>{{ str_replace('_',' ',$i->status) }} @if($i->receipt_url==='/receipts/'.$i->invoice_id) · REC-{{ $i->invoice_id }} @endif</td></tr>@endforeach</tbody></table>

@@ -1,0 +1,4 @@
+invoice_id,student_id,fee_period,amount_due,due_date,status
+,DEMO-201,December tuition,1500.00,2026-12-08,Pending
+,DEMO-202,December tuition,1500.00,2026-12-08,Pending
+,DEMO-203,December tuition,1850.00,2026-12-08,Pending

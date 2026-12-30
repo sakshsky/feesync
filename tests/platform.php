@@ -1,0 +1,121 @@
+<?php
+
+use App\Platform\{Access,Org,Ledger,Setup};
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\{DB,Auth,Mail};
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+
+$app=require __DIR__.'/platform-bootstrap.php';
+set_exception_handler(function(Throwable $e) { fwrite(STDERR,$e."\n"); exit(1); });
+config(['hashing.bcrypt.rounds'=>4,'app.debug'=>true]);
+$count=0;
+function checkPlatform(bool $truth,string $description): void {
+    global $count;
+    if (!$truth) throw new RuntimeException($description);
+    $count++;
+}
+function refused(callable $action,string $description): void {
+    try { $action(); } catch (ValidationException|HttpException|\Illuminate\Database\RecordNotFoundException $e) {
+        checkPlatform(true,$description);return;
+    }
+    throw new RuntimeException('Expected refusal. '.$description);
+}
+$kernel=$app->make(Kernel::class);
+$cookies=[];
+$call=function($method,$url,$expected=200,$data=[])use($kernel,&$cookies) {
+    Auth::forgetGuards();
+    $request=Request::create($url,$method,$data,$cookies);
+    $response=$kernel->handle($request);
+    foreach ($response->headers->getCookies() as $c) $cookies[$c->getName()]=$c->getValue();
+    $kernel->terminate($request,$response);
+    checkPlatform($response->getStatusCode()===$expected,"$method $url expected $expected got ".$response->getStatusCode()." ".substr(strip_tags((string)$response->getContent()),0,240));
+    return $response;
+};
+$pw='only-a-synthetic-password';
+$owner=Access::account(['name'=>'Owner','email'=>'ops@example.invalid','password'=>$pw],'super_admin');
+$login=['email'=>'ops@example.invalid','password'=>$pw];
+$call('GET','/');
+$call('POST','/pilot',302,['organization'=>'Pilot A','name'=>'Contact','type'=>'clinic','phone'=>'+919000000002','size'=>70]);
+checkPlatform(DB::table('pilot_leads')->count()===1,'Lead not recorded');
+$call('GET','/owner',403);
+$call('POST','/access',302,$login);
+$call('GET','/owner',403);
+$call('POST','/verify',302,['code'=>'bogus']);
+$call('GET','/owner',403);
+$call('POST','/access',302,$login);
+$last=Mail::getSymfonyTransport()->messages()->last()->getOriginalMessage();
+preg_match('/\b[0-9]{8}\b/',$last->getTextBody(),$code);
+$call('POST','/verify',302,['code'=>$code[0]]);
+checkPlatform(str_contains($call('GET','/owner')->getContent(),'Pilot A'),'Owner inquiry list');
+$call('POST','/owner/create',302,['organization'=>'Gym Alpha','type'=>'gym','name'=>'Admin','email'=>'admin@example.invalid','password'=>$pw]);
+$id=DB::table('organizations')->value('id');
+$admin=DB::table('memberships')->where('org_id',$id)->value('user_id');
+$call('GET',"/owner/org/$id");
+$call('GET','/owner/finance');
+$call('GET','/owner/audit');
+$audit=$call('GET','/owner/audit.csv?actor_type=super_admin');
+ob_start(); $audit->sendContent(); $csv=ob_get_clean();
+checkPlatform(str_contains($csv,'factor.verified')&&!str_contains($csv,$code[0]),'Audited MFA without code disclosure');
+$call('POST',"/owner/support/$id",302,['user'=>$admin]);
+checkPlatform(str_contains($call('GET','/app')->getContent(),'Audited support session'),'No support banner');
+$call('GET','/owner',403);
+$call('POST','/app/privacy',403,[]);
+$call('POST','/owner/exit',302);
+checkPlatform(DB::table('audit_logs')->whereIn('action',['support.start','support.end'])->count()===2,'Support audit');
+$call('POST','/logout',302);
+$call('POST','/access',302,['email'=>'admin@example.invalid','password'=>$pw]);
+$call('GET','/owner',403);
+$call('GET','/app/team');
+$call('POST','/app/team',302,['role'=>'viewer','email'=>'view@example.invalid','name'=>'Read only','password'=>$pw]);
+$call('POST','/app/cases',302,['kind'=>'dispute','details'=>'Check deposit']);
+$case=DB::table('service_cases')->first();
+checkPlatform($case->owner_id===$admin,'Missing SLA owner');
+$call('POST',"/app/cases/$case->id",302,['status'=>'resolved','owner_id'=>$admin,'resolution'=>'Credit identified']);
+checkPlatform(DB::table('service_cases')->value('status')==='resolved','Complaint not resolved');
+$call('POST','/logout',302);
+$call('POST','/access',302,['email'=>'view@example.invalid','password'=>$pw]);
+$call('GET','/app');
+$call('POST','/app/cases',403,['details'=>'cannot mutate']);
+$call('GET','/app/team',403);
+$call('POST','/app/reports/1',403);
+$call('POST','/logout',302);
+
+$ctx=new Org(Org::system($id)->org,'admin',$admin);
+$other=Org::system(Org::create('Gym Beta','gym'));
+$setup=app(Setup::class);
+$row=['external_ref'=>'A','unit'=>'Alpha','payer'=>'Rao','phone'=>'+919000000001','email'=>'payer@example.invalid','title'=>'January','amount'=>'100.00','due_date'=>'2027-01-01','cycle'=>'monthly'];
+$second=array_replace($row,['external_ref'=>'B','unit'=>'Bravo']);
+checkPlatform($setup->import($ctx,[$row,$second])===2,'Two units');
+checkPlatform($setup->import($ctx,[$row,$second])===0,'Idempotent import');
+refused(fn()=>$setup->import($ctx,[array_replace($row,['external_ref'=>'C']),array_replace($row,['amount'=>'999'])]),'Conflicting upload');
+checkPlatform($ctx->table('charges')->count()===2 && $ctx->table('billable_units')->count()===2,'Failed import rolled back');
+checkPlatform($ctx->table('payers')->count()===1,'Sibling link');
+$pid=$ctx->table('payers')->value('id');
+$ctx->consent($pid,true,'portal'); $ctx->consent($pid,false,'whatsapp');
+refused(fn()=>$ctx->consent($pid,true,'portal'),'STOP must last through cycle');
+checkPlatform($ctx->table('consent_records')->count()===2,'Consent history');
+[$one,$two]=$ctx->table('charges')->orderBy('id')->pluck('id')->all();
+$ledger=app(Ledger::class);
+$data=['ref'=>'ab-123','amount'=>'75.50','date'=>'2026-12-31'];
+$a=$ledger->submit($ctx,$one,$pid,$data,'portal','attempt-A');
+checkPlatform($a->id===$ledger->submit($ctx,$one,$pid,$data,'portal','attempt-A')->id,'Duplicate retry');
+$b=$ledger->submit($ctx,$two,$pid,$data,'portal','attempt-B');
+checkPlatform($ctx->table('payment_reports')->where('status','conflict')->count()===2,'Both claims held');
+refused(fn()=>$ledger->confirm($ctx,$a->id,'ab123','75.50'),'Unresolved conflict');
+$ledger->reject($ctx,$b->id,'Wrong unit');
+$receipt=$ledger->confirm($ctx,$a->id,'ab123','75.50','ADMIN',null,null,'Accountant override: checked correct unit');
+checkPlatform($receipt->id===$ledger->confirm($ctx,$a->id,'ab123','75.50')->id,'Repeated approval');
+refused(fn()=>$ledger->confirm($ctx,$a->id,'ab123','76.00'),'Mutated approval');
+refused(fn()=>$ledger->reject($ctx,$a->id,'Cannot reject after receipt'),'Final state');
+refused(fn()=>$ledger->pdf($other,$receipt->id),'Foreign receipt blocked');
+refused(fn()=>$ledger->submit($other,$one,$pid,$data,'portal','cross'),'Foreign unit blocked');
+refused(fn()=>$ledger->confirm($other,$a->id,'ab123','75.50'),'Foreign approval blocked');
+$final=$ledger->submit($ctx,$one,$pid,['ref'=>'cd456','amount'=>'24.50'],'portal','second');
+refused(fn()=>$ledger->confirm($ctx,$final->id,'cd456','24.51'),'Overpayment');
+$ledger->confirm($ctx,$final->id,'cd456','24.50');
+checkPlatform($ctx->table('charges')->find($one)->status==='paid','Partial to paid');
+checkPlatform($ctx->table('receipts')->orderBy('id')->pluck('receipt_number')->all()===[1,2],'Receipt numbering');
+checkPlatform((float)$ctx->table('receipts')->sum('amount')===100.0,'Ledger conservation');
+echo "PASS $count platform checks across owner verification, audit, support, RBAC, consent, import rollback, conflict, idempotency, partial payments and isolation.\n";

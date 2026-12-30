@@ -1,0 +1,2 @@
+<h2>Import a register</h2><p>Use UTF-8 CSV with country codes, ISO dates and one row per entry. Reuse the contact number for multiple units. <a href="/assets/roster.csv">Download sample CSV</a></p>
+<form method="post" action="/app/import" enctype="multipart/form-data" class="row">@csrf<label>CSV file · up to 2,000 rows<input required type="file" name="file" accept=".csv,text/csv"></label><button>Check file</button></form>

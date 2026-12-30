@@ -13,7 +13,7 @@ Route::get('/test', function () {
         ->header('Cache-Control', 'no-store');
 })->name('feesync.test');
 
-Route::get('/', [FamilyPortal::class, 'home']);
+require __DIR__.'/platform.php';
 Route::get('/login', [FamilyPortal::class, 'home'])->name('login');
 Route::post('/login', function (Request $request) {
     $credentials = $request->validate(['email' => 'required|email|max:254', 'password' => 'required|string|max:1024']);
@@ -25,6 +25,9 @@ Route::post('/login', function (Request $request) {
     return redirect()->intended('/');
 })->middleware('throttle:6,1');
 Route::post('/logout', function (Request $request) {
+    if ($request->session()->has('support')) {
+        \App\Platform\Org::owner($request->session()->get('workspace'))->audit('support.end','user',$request->session()->get('support'));
+    }
     Auth::logout();
     $request->session()->invalidate();
     $request->session()->regenerateToken();

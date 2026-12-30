@@ -79,3 +79,4 @@ Artisan::command('feesync:escalate', function () {
     }
 });
 Schedule::command('feesync:escalate')->everyMinute()->withoutOverlapping(5);
+require __DIR__.'/platform-console.php';

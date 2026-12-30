@@ -5,7 +5,8 @@ function Invoke-Php {
     & php @args
     if ($LASTEXITCODE -ne 0) { throw 'PHP command failed.' }
 }
-if (!(Get-Command php -ErrorAction SilentlyContinue)) { throw 'Open a terminal with PHP 8.2+ available, for example the Herd terminal.' }
+if (!(Get-Command php -ErrorAction SilentlyContinue)) { throw 'Open a terminal with PHP 8.4.1+ available, for example the Herd terminal.' }
+Invoke-Php install/prepare.php
 if (!(Test-Path -LiteralPath '.env')) {
     Copy-Item -LiteralPath '.env.example' -Destination '.env'
     Write-Host 'Created .env. Set your disposable MySQL database and credentials, then rerun with -Initialize.'

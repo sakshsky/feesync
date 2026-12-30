@@ -1,80 +1,39 @@
-# FeeSync AI Agent
+# FeeSync 2.0
 
-**School fee collection with accountant approval.** We built FeeSync AI Agent to remind families when a fee is due, read payment details from a screenshot, ask which child a payment belongs to, and flag cases that need a person. The school receives payment directly. Its accountant checks the bank deposit and authorizes the receipt.
+FeeSync helps organizations collect recurring dues and reconcile payments made directly to them. A payer reports a payment, the office verifies the bank credit or uses configured matching rules, and FeeSync records the credit and issues a numbered PDF receipt. Multiple units can share a payer, and a partial payment leaves the remaining balance open.
 
-**Release status — pilot release candidate.** Parents use the signed-in family portal to submit payment details and download PDFs. ChatGPT can answer family fee questions. Optional WhatsApp messages can carry reminders and links to the portal.
+**Local verification on 30 December 2026** covered 31 requirements and 17 runnable test scripts. All scripts passed. The [verification register](docs/GAP-REGISTER.md) documents 22 implemented items, seven partial items and two deferred workflows, with source references and pilot checks. No live provider or paid-pilot results are implied.
 
-## Follow one payment
+## Start here
 
-**Reminder → direct payment to school → screenshot read on the parent's device → report received → bank credit verified → PDF receipt in the fee book.**
+- **Windows demo** · Use a clean extracted copy with PHP 8.4.1+ and PDO SQLite. Run `.\Start-Demo.ps1` from PowerShell, then open [the local preview](http://127.0.0.1:8028/) and choose **Explore demo**. Use sample records only. The preview runs in isolation and restricts provider configuration. Reset opens a new sample workspace.
+- **New installation or upgrade** · Follow the [installation and operator guide](docs/PLATFORM.md) for the bundled runtime, MySQL migrations, owner provisioning, mail and scheduler. Use a separate staging database and rehearse recovery first. Preserve the original keys, database and application on upgrade.
+- **Validation** · Follow [the test instructions](docs/VALIDATION.md) in a disposable environment. The [test coverage table](docs/GAP-REGISTER.md#test-coverage-by-file) explains which paths each script exercises and which checks remain manual.
 
-| Step | Actor | Action and outcome |
-| --- | --- | --- |
-| 1 | School admin | Enters “Collect ₹1,500 from Class 4 for the science trip by 15 January 2027.” Reviews the amount, deadline and roster before starting the collection. |
-| 2 | Agent | Creates an individual fee for each selected child and prepares notices for linked parents. With the scheduler running, it checks for overdue fees and fees due within three days at 09:00 India time. |
-| 3 | Parent | Opens the fee book, chooses the child and pays the school using its UPI ID, QR code or bank details. A parent who has paid can go straight to reporting it. |
-| 4 | Parent and agent | The parent selects the screenshot in the portal. The browser reads the amount, reference, date, time and payee where legible. The parent reviews the fields and presses **Send report to school**. FeeSync acknowledges the saved report. |
-| 5 | Agent | Routes the report to the school office and pauses routine reminders for the attributed fee while it is under review. See the decision branches below. |
-| 6 | Accountant | Checks the credit in the school's bank records. The accountant can ask the family a question or confirm the verified reference, amount and bank date. |
-| 7 | Agent and parent | On approval, FeeSync records the payment, issues one numbered receipt and adds a family inbox notice. The parent downloads the PDF. Closing the class collection preserves the ledger and family statements. |
+## Where to find each workflow
 
-### How the agent handles exceptions
+| User | Entry points | What is connected |
+|---|---|---|
+| Visitor or new administrator | `/`, `/signup`, `/access`, `/app/setup` | Pilot requests, six organization presets, terminology, CSV preview, transactional import and initial setup. |
+| Payer | `/app`, `/app/finance/statement`, `/app/cases` | Linked balances, screenshot reporting, receipts, consolidated statements, consent and disputes. |
+| Office and support | `/app/office`, `/app/team`, `/app/cases` | Charges, manual follow-up, account roles, assigned cases, 24-hour deadlines and alerts. |
+| Authorized messaging administrator | `/app/chat` | Sender settings, drafts, submission to Meta, approval tracking, opt-outs and incoming WhatsApp proof. |
+| Accountant or administrator | `/app/bank`, `/app/quality`, `/app/accounting` | Bank CSV, a read-only Razorpay UPI pull, configurable matching, conflict review, accuracy sampling and accounting handoff. |
+| Organization finance | `/app/finance` | Monthly and quarterly charges, linked arrears, recovery cohorts, pilot comparisons, case studies and invoice PDFs. |
+| Platform owner | `/owner`, `/owner/finance/update.pdf`, `/owner/referrals` | Email-code sign-in after password, organizations, support sessions, audit export, billing, estimates, investor draft and award tracking. |
+| Referral partner | `/partners` | Partner access, referral link and payout status. Transfers occur outside FeeSync. |
 
-```mermaid
-flowchart TD
-    A["Report saved"] --> B{"Child and fee selected?"}
-    B -->|No| C["Ask the parent which fee"]
-    C -->|Parent chooses| D{"Reference readable and consistent?"}
-    B -->|Yes| D
-    D -->|No| E["Office investigates the report"]
-    D -->|Yes| F["Accountant checks the bank credit"]
-    E -->|Resolved| F
-    F -->|Confirmed| G["Mark paid and issue the PDF"]
-    F -->|Credit unconfirmed| H["Keep the case open"]
-```
+Workspaces share database tables. Membership checks and organization filters enforce access in the application. The workspace screens use Laravel and Blade. The original Vue school portal remains available at `/school/login` and `/login`, with its own family MCP integration. The legacy register remains authoritative and its workspace projection is read-only. Keep settling existing school charges in the original office. Avoid reimporting projected balances into a new workspace.
 
-- **Arun and Anya both owe ₹1,500 →** If the report has no selected fee, show the guardian the linked children and their fees. Record the choice. An unanswered case stays visible to the office.
-- **Reference unreadable →** Keep the report in the missing-reference queue. The family can provide a clearer screenshot on the same case. The office can identify the transfer from its bank records.
-- **Same report retried →** Return the existing case. **Same reference claimed for a different child →** Flag a conflict for the accountant.
-- **Family question unanswered for 24 hours →** Flag the case for office follow-up. The office can see the case history, its owner and the next action.
-- **Approval repeated →** Keep the existing receipt. The bank credit and invoice can each be settled once.
+## Before a customer pilot
 
-The AI component is the bundled English Tesseract OCR model. Class instructions use a supported English pattern and a staff preview. Scheduled jobs, field-confidence thresholds and database rules handle reminders, routing and settlement. The accountant owns the decision to mark a fee **Paid**.
+1. **Resolve consent renewal.** Changing the consent wording increments the policy version. In local testing, a payer who accepted version 1 remained eligible after version 2 was published, and a repeated opt-in left the acceptance at version 1. Define and test the renewal rule before real reminders.
+2. **Reconcile adoption counts.** A blank installation counted the empty legacy workspace as a pilot. Verify the owner’s adoption total against actual organizations before using the investor draft. Report paying customers separately.
+3. **Check the customer workflow.** A second complete template language, labels on every screen and distinct preset retention policies remain incomplete. Manual approval requires checking a real credit. Voice calls and a public partner API with outbound webhooks are deferred pending demand. Prediction needs historical data.
+4. **Collect live evidence.** Run the [pilot checks](docs/GAP-REGISTER.md#pilot-checks-awaiting-evidence) on the target host with an authorized customer, phone and accountant. Verify delivery, restore, payment matching and integrations. The local suites use synthetic data and simulated provider calls.
 
-## What each person can do
+## Operator guides
 
-| Person | Access and features |
-| --- | --- |
-| Parent | One login for linked children. See fees and notices, report a payment, reply to the office, download a receipt or get a date-filtered statement for one child or the family. |
-| School staff | Manage student records and guardian links, issue account invitations, import or export CSV registers, configure payment details, start class collections and send announcements. |
-| Accountant | Review outstanding reports, resolve conflicts, confirm bank credits and download the deposit register or a fee ledger filtered by collection, due date and status. |
-
-### Ask FeeSync in ChatGPT
-
-Connect the parent's account using OAuth at `/mcp/customer`. The current release exposes four tools.
-
-| Example request | Tool |
-| --- | --- |
-| “Which fees are pending for my children?” | `list_my_fees` |
-| “Do I have unread reminders or questions from the school?” | `list_my_messages` |
-| “I paid Arun's fee. Find it and give me the reporting link.” | `prepare_my_payment` |
-| “Mark message 12 as read.” | `mark_my_message_read` |
-
-### Planned chat workflow
-
-**Reminder in chat → parent pays the school → parent attaches a screenshot in chat → FeeSync acknowledges the report → accountant verifies the deposit → parent receives the PDF in chat.**
-
-This flow requires new channel integrations. Today a WhatsApp image reply leads to the portal, and the ChatGPT tools return fee information and portal links. Chat screenshot intake, PDF delivery within the conversation and automatic ChatGPT approval notices are planned. An image attached in chat reaches the messaging provider. The on-device privacy description applies to the portal workflow.
-
-## Try the portal release
-
-1. Use **MySQL 8** and a PHP runtime compatible with the bundled dependencies (**PHP 8.4.1+**). The app uses Laravel 12, Vue 3, Laravel MCP with Passport OAuth, and DomPDF.
-2. Follow the [installation guide](CPANEL.md) to install the bundled dependencies, configure `.env` and initialize the keys. For a demo, import [the three-child fixture](database/FeeSync-Demo.sql) into an **empty** database. Use a separate staging installation for a school pilot.
-3. Create the first staff account with `php artisan feesync:create-school-admin office@example.test`. Sign in at `/school/login`. At `/school/register`, create a one-time setup link for the demo guardian, `family.rao@example.invalid`. The family signs in at `/login`.
-4. Configure the scheduler for reminders. The portal and its inbox work with optional messaging channels disabled. The installation guide covers WhatsApp enrollment, templates and email settings.
-
-## Verification and pilot
-
-[Recorded release checks](RELEASE-CHECK.md) cover browser OCR on synthetic screenshots, family access, sibling selection, duplicate handling, concurrent approval, CSV exports and PDF downloads. WhatsApp delivery used a simulated provider. See [test instructions](tests/README.md) to reproduce the checks.
-
-Before a school rollout, complete the [pilot checklist](PILOT.md) on the intended cPanel host, on supported physical phones and with the school's accountant. Test actual delivery for every channel the school enables.
+- [WhatsApp and OCR](docs/CHAT.md) · [Bank reconciliation](docs/BANK.md) · [Finance and reports](docs/FINANCE.md)
+- [Accounting](docs/ACCOUNTING.md) · [Referral awards](docs/PARTNERS.md) · [Privacy and operations](docs/OPERATIONS.md) · [Backup and recovery](docs/BACKUP.md)
+- [Original school portal](docs/ORIGINAL-PORTAL.md) · [cPanel notes](CPANEL.md)
